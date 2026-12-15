@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package auctionsystem.auction.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.auctionsystem.proto.auction.v1";
+
+// Owns auctions and bids. Calls WalletService to hold money for bids.
+// All amounts are in cents (paise). Errors are gRPC status codes, not fields.
+service AuctionService {
+  rpc CreateAuction(CreateAuctionRequest) returns (Auction);
+  rpc GetAuction(GetAuctionRequest) returns (Auction);
+  rpc ListActiveAuctions(ListActiveAuctionsRequest) returns (ListActiveAuctionsResponse);
+  rpc PlaceBid(PlaceBidRequest) returns (PlaceBidResponse);
+
+  // Server stream: first a snapshot of the auction, then one event per change,
+  // until the auction closes or the client disconnects.
+  rpc WatchAuction(WatchAuctionRequest) returns (stream AuctionEvent);
+}
+
+enum AuctionStatus {
+  AUCTION_STATUS_UNSPECIFIED = 0;
+  AUCTION_STATUS_OPEN = 1;
+  AUCTION_STATUS_CLOSED = 2;
+}
+
+message Auction {
+  int64 id = 1;
+  string title = 2;
+  string seller_id = 3;
+  int64 starting_price_cents = 4;
+  int64 min_increment_cents = 5;
+  google.protobuf.Timestamp ends_at = 6;
+  AuctionStatus status = 7;
+  int64 current_price_cents = 8;
+  optional string current_winner_id = 9;  // unset until the first bid
+  repeated Bid bids = 10;                 // newest first
+}
+
+message Bid {
+  int64 id = 1;
+  int64 auction_id = 2;
+  string bidder_id = 3;
+  int64 amount_cents = 4;
+  google.protobuf.Timestamp placed_at = 5;
+}
+
+message CreateAuctionRequest {
+  string seller_id = 1;  // from the X-User-Id header, filled in by the gateway
+  string title = 2;
+  int64 starting_price_cents = 3;
+  int64 min_increment_cents = 4;
+  google.protobuf.Timestamp ends_at = 5;
+}
+
+message GetAuctionRequest {
+  int64 auction_id = 1;
+}
+
+message ListActiveAuctionsRequest {}
+
+message ListActiveAuctionsResponse {
+  repeated Auction auctions = 1;
+}
+
+message PlaceBidRequest {
+  int64 auction_id = 1;
+  string bidder_id = 2;  // from the X-User-Id header, filled in by the gateway
+  int64 amount_cents = 3;
+}
+
+message PlaceBidResponse {
+  Bid bid = 1;
+  Auction auction = 2;  // state right after this bid
+}
+
+message WatchAuctionRequest {
+  int64 auction_id = 1;
+}
+
+message AuctionEvent {
+  int64 auction_id = 1;
+  oneof event {
+    Auction snapshot = 2;         // always the first message of a stream
+    Bid bid_placed = 3;
+    AuctionClosed auction_closed = 4;
+  }
+}
+
+message AuctionClosed {
+  optional string winner_id = 1;  // unset if nobody bid
+  int64 final_price_cents = 2;
+}

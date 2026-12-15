@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package auctionsystem.wallet.v1;
+
+option java_multiple_files = true;
+option java_package = "com.example.auctionsystem.proto.wallet.v1";
+
+// Owns money. Knows nothing about auction rules.
+// All amounts are in cents (paise): int64, never floating point.
+service WalletService {
+  rpc Deposit(DepositRequest) returns (Wallet);
+  rpc GetBalance(GetBalanceRequest) returns (Wallet);
+
+  // Idempotent by hold_id: calling again with the same hold_id returns the existing hold.
+  rpc ReserveFunds(ReserveFundsRequest) returns (Hold);
+  // HELD -> RELEASED. Releasing an already RELEASED hold is a no-op.
+  rpc ReleaseFunds(ReleaseFundsRequest) returns (Hold);
+  // HELD -> CAPTURED. Capturing an already CAPTURED hold is a no-op.
+  rpc CaptureFunds(CaptureFundsRequest) returns (Hold);
+}
+
+message Wallet {
+  string user_id = 1;
+  int64 balance_cents = 2;    // total money in the wallet
+  int64 held_cents = 3;       // part of the balance reserved by active bids
+  int64 available_cents = 4;  // balance - held: what can still be bid
+}
+
+enum HoldStatus {
+  HOLD_STATUS_UNSPECIFIED = 0;
+  HOLD_STATUS_HELD = 1;
+  HOLD_STATUS_RELEASED = 2;
+  HOLD_STATUS_CAPTURED = 3;
+}
+
+message Hold {
+  string hold_id = 1;
+  string user_id = 2;
+  int64 amount_cents = 3;
+  int64 auction_id = 4;
+  HoldStatus status = 5;
+}
+
+message DepositRequest {
+  string user_id = 1;
+  int64 amount_cents = 2;
+}
+
+message GetBalanceRequest {
+  string user_id = 1;
+}
+
+message ReserveFundsRequest {
+  string hold_id = 1;  // UUID chosen by the caller: the idempotency key
+  string user_id = 2;
+  int64 amount_cents = 3;
+  int64 auction_id = 4;
+}
+
+message ReleaseFundsRequest {
+  string hold_id = 1;
+}
+
+message CaptureFundsRequest {
+  string hold_id = 1;
+}
