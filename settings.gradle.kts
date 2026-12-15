@@ -12,3 +12,4 @@ dependencyResolutionManagement {
 rootProject.name = "auction-system"
 
 include("proto", "auction-service", "wallet-service", "gateway-service")
+
