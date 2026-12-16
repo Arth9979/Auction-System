@@ -7,6 +7,9 @@ import com.example.auctionsystem.proto.auction.v1.GetAuctionRequest
 import com.example.auctionsystem.proto.auction.v1.PlaceBidRequest
 import com.example.auctionsystem.proto.auction.v1.PlaceBidResponse
 import com.example.auctionsystem.proto.auction.v1.placeBidResponse
+import com.example.auctionsystem.proto.auction.v1.ListActiveAuctionsRequest
+import com.example.auctionsystem.proto.auction.v1.ListActiveAuctionsResponse
+import com.example.auctionsystem.proto.auction.v1.listActiveAuctionsResponse
 import io.grpc.Status
 import io.grpc.StatusException
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +18,7 @@ import org.springframework.stereotype.Service
 import java.time.Clock
 
 // The gRPC adapter: checks the shape of requests, calls the services, converts results and errors.
-// ListActiveAuctions and WatchAuction are not overridden yet, so they answer UNIMPLEMENTED.
+//  // WatchAuction is not overridden yet, so it answers UNIMPLEMENTED.
 @Service
 class AuctionGrpcService(
     private val auctionService: AuctionService,
@@ -54,6 +57,13 @@ class AuctionGrpcService(
             auction = placed.auction.toProto()
         }
     }
+    override suspend fun listActiveAuctions(request: ListActiveAuctionsRequest): ListActiveAuctionsResponse =
+        call {
+            val active = auctionService.listActive()
+            listActiveAuctionsResponse {
+                auctions += active.map { it.toProto(includeBids = true) }
+            }
+        }
 
     // Runs blocking database work off the gRPC threads and turns business errors into status codes.
     private suspend fun <T> call(block: () -> T): T =

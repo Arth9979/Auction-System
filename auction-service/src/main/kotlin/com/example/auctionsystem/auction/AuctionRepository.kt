@@ -2,6 +2,7 @@ package com.example.auctionsystem.auction
 
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
+import java.time.Instant
 
 // Spring Data writes the implementation of this interface at startup. JpaRepository already gives
 // findById, save, flush, ...; we only add the queries it cannot guess.
@@ -23,6 +24,26 @@ interface AuctionRepository : JpaRepository<AuctionEntity, Long> {
     // Returns null when no auction has this id; AuctionService turns that into AuctionNotFoundException.
     @Query("select a from AuctionEntity a left join fetch a.bids where a.id = :id")
     fun findWithBidsById(id: Long): AuctionEntity?
+
+    // All open auctions that have not ended yet, soonest-ending first, each with its bids.
+    //
+    // The same join fetch as above, for many auctions: ONE query instead of 1 + N
+    // (1 for the auctions, then 1 more per auction the first time its lazy `bids` list is read).
+    //
+    // The join returns one row per bid (an auction with 3 bids comes back 3 times). Hibernate merges
+    // rows with the same auction id into one AuctionEntity, so the list has no duplicates.
+    //
+    // Warning: don't add paging (Pageable / LIMIT) to a collection fetch. LIMIT would count bid rows,
+    // not auctions, so Hibernate loads EVERYTHING and pages in memory (it logs a warning, HHH90003004).
+    @Query(
+        """
+        select a from AuctionEntity a
+        left join fetch a.bids
+        where a.status = :status and a.endsAt > :now
+        order by a.endsAt
+        """,
+    )
+    fun findActiveWithBids(status: AuctionStatus, now: Instant): List<AuctionEntity>
 }
 
 interface BidRepository : JpaRepository<BidEntity, Long>
