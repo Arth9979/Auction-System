@@ -1,5 +1,5 @@
 package com.example.auctionsystem.auction
-
+import org.springframework.context.annotation.Import
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -19,6 +19,7 @@ import kotlin.test.assertTrue
 // Runs the real service against a real Postgres 18 started in Docker for this test class.
 @SpringBootTest(properties = ["spring.grpc.server.port=0"])
 @Testcontainers
+@Import(FakeWalletConfig::class)
 class BidConcurrencyTest {
 
     companion object {
@@ -30,6 +31,7 @@ class BidConcurrencyTest {
 
     @Autowired lateinit var auctionService: AuctionService
     @Autowired lateinit var bidService: BidService
+    @Autowired lateinit var wallet: FakeWalletClient
 
     private fun newAuction(startCents: Long = 100, incrementCents: Long = 10): Long =
         auctionService.create(
@@ -61,6 +63,7 @@ class BidConcurrencyTest {
         assertEquals(winners.single().bid.bidderId, auction.currentWinnerId)
         assertEquals(500, auction.currentPriceCents)
         assertEquals(1, auction.version, "the auction row was updated exactly once")
+        assertEquals(setOf(auction.currentHoldId), wallet.heldFor(auctionId).keys)
     }
 
     @Test
@@ -84,6 +87,8 @@ class BidConcurrencyTest {
         assertEquals(highest.amountCents, auction.currentPriceCents)
         assertEquals(highest.bidderId, auction.currentWinnerId)
         assertEquals(accepted.size.toLong(), auction.version)
+        assertEquals(setOf(auction.currentHoldId), wallet.heldFor(auctionId).keys)
+        assertEquals(auction.currentPriceCents, wallet.heldFor(auctionId).values.single().amountCents)
         // In the order they were saved, each accepted bid beat the previous one by at least the increment.
         val amountsInOrder = auction.bids.sortedBy { it.id }.map { it.amountCents }
         amountsInOrder.zipWithNext().forEach { (before, after) -> assertTrue(after >= before + 10, "$amountsInOrder") }

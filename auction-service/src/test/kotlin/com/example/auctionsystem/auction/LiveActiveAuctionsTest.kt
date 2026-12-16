@@ -1,5 +1,5 @@
 package com.example.auctionsystem.auction
-
+import org.springframework.context.annotation.Import
 import jakarta.persistence.EntityManagerFactory
 import org.hibernate.SessionFactory
 import org.junit.jupiter.api.Test
@@ -25,6 +25,7 @@ import kotlin.test.assertEquals
     ],
 )
 @Testcontainers
+@Import(FakeWalletConfig::class)
 class ListActiveAuctionsTest {
 
     companion object {

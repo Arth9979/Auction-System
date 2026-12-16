@@ -78,6 +78,8 @@ class AuctionGrpcService(
             is AuctionNotFoundException -> Status.NOT_FOUND
             is BidRejectedException -> Status.FAILED_PRECONDITION
             is ConcurrentBidException -> Status.ABORTED
+            is ConcurrentBidException -> Status.ABORTED
+            is WalletUnavailableException -> Status.UNAVAILABLE
         }
         return StatusException(status.withDescription(message))
     }
