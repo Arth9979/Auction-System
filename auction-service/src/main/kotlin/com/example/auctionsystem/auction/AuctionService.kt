@@ -5,9 +5,10 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
+import java.time.Clock
 
 @Service
-class AuctionService(private val auctions: AuctionRepository) {
+class AuctionService(private val auctions: AuctionRepository, private val clock: Clock,) {
 
     private val log = LoggerFactory.getLogger(AuctionService::class.java)
 
@@ -36,4 +37,12 @@ class AuctionService(private val auctions: AuctionRepository) {
     @Transactional(readOnly = true)
     fun get(auctionId: Long): AuctionEntity =
         auctions.findWithBidsById(auctionId) ?: throw AuctionNotFoundException(auctionId)
+
+    // Open auctions that have not ended yet, with their bids loaded (one query, see the repository).
+    // "Not ended" is checked here too, because an auction stays OPEN until the closing job (milestone 6)
+    // marks it CLOSED, and that can be a few seconds after ends_at.
+    @Transactional(readOnly = true)
+    fun listActive(): List<AuctionEntity> =
+        auctions.findActiveWithBids(AuctionStatus.OPEN, clock.instant())
+
 }
