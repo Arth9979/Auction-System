@@ -41,6 +41,17 @@ fun BidEntity.toProto(): Bid {
     }
 }
 
+fun AuctionUpdate.BidPlaced.toProto(): Bid {
+    val update = this
+    return bid {
+        id = update.bidId
+        auctionId = update.auctionId
+        bidderId = update.bidderId
+        amountCents = update.amountCents
+        placedAt = update.placedAt.toTimestamp()
+    }
+}
+
 fun Instant.toTimestamp(): Timestamp =
     Timestamp.newBuilder().setSeconds(epochSecond).setNanos(nano).build()
 

@@ -1,5 +1,13 @@
 package com.example.auctionsystem.auction
 
+import com.example.auctionsystem.proto.auction.v1.AuctionEvent
+import com.example.auctionsystem.proto.auction.v1.WatchAuctionRequest
+import com.example.auctionsystem.proto.auction.v1.auctionEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onSubscription
 import com.example.auctionsystem.proto.auction.v1.Auction
 import com.example.auctionsystem.proto.auction.v1.AuctionServiceGrpcKt
 import com.example.auctionsystem.proto.auction.v1.CreateAuctionRequest
@@ -18,12 +26,12 @@ import org.springframework.stereotype.Service
 import java.time.Clock
 
 // The gRPC adapter: checks the shape of requests, calls the services, converts results and errors.
-//  // WatchAuction is not overridden yet, so it answers UNIMPLEMENTED.
 @Service
 class AuctionGrpcService(
     private val auctionService: AuctionService,
     private val bidService: BidService,
     private val clock: Clock,
+    private val updates: AuctionUpdates,
 ) : AuctionServiceGrpcKt.AuctionServiceCoroutineImplBase() {
 
     override suspend fun createAuction(request: CreateAuctionRequest): Auction {
@@ -64,6 +72,42 @@ class AuctionGrpcService(
                 auctions += active.map { it.toProto(includeBids = true) }
             }
         }
+
+    // Server streaming: one request, then a stream of events until the client disconnects.
+    // Not suspend: it returns a cold Flow, which grpc-kotlin collects and sends message by message.
+    override fun watchAuction(request: WatchAuctionRequest): Flow<AuctionEvent> {
+        val auctionId = request.auctionId
+        return flow {
+            // Bids for one auction only ever go up, so a bid not higher than the last one we sent
+            // is a duplicate (already in the snapshot) or arrived out of order: skip it.
+            var highestSentCents = -1L
+
+            updates.flow
+                .onSubscription {
+                    // Runs once we are already subscribed: any bid committed from now on is caught by
+                    // the subscription, so loading the snapshot here cannot miss one.
+                    val auction = withContext(Dispatchers.IO) { auctionService.get(auctionId) }
+                    emit(AuctionUpdate.Snapshot(auction))
+                }
+                .filter { it.auctionId == auctionId }
+                .collect { update ->
+                    when (update) {
+                        is AuctionUpdate.Snapshot -> {
+                            highestSentCents = update.auction.bids.maxOfOrNull { it.amountCents } ?: -1L
+                            emit(auctionEvent { this.auctionId = auctionId; snapshot = update.auction.toProto(includeBids = true) })
+                        }
+                        is AuctionUpdate.BidPlaced -> {
+                            if (update.amountCents <= highestSentCents) return@collect
+                            highestSentCents = update.amountCents
+                            emit(auctionEvent { this.auctionId = auctionId; bidPlaced = update.toProto() })
+                        }
+                    }
+                }
+        }.catch { e ->
+            // e.g. AuctionNotFoundException from the snapshot: end the stream with a proper status code.
+            throw if (e is AuctionException) e.toStatusException() else e
+        }
+    }
 
     // Runs blocking database work off the gRPC threads and turns business errors into status codes.
     private suspend fun <T> call(block: () -> T): T =

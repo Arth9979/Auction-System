@@ -43,3 +43,5 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+### Personal study notes (LaTeX source + PDF), not part of the project ###
+docs/

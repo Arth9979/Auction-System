@@ -21,6 +21,7 @@ class BidService(
     private val auctions: AuctionRepository,
     private val bids: BidRepository,
     private val wallet: WalletClient,
+    private val updates: AuctionUpdates,
     private val transaction: TransactionTemplate,
     private val clock: Clock,
 ) {
@@ -56,7 +57,8 @@ class BidService(
 
         // 4. Committed. The previous leader has been outbid: free their money.
         placed.previousHoldId?.let { releaseQuietly(it, "outbid on auction $auctionId") }
-        // Milestone 4: publish a live event here.
+        // 5. Tell the watchers. After the commit, so nobody ever sees a bid that was rolled back.
+        updates.publish(placed.bid.toUpdate())
         return placed
     }
 
@@ -105,3 +107,11 @@ class BidService(
         const val MAX_ATTEMPTS = 3
     }
 }
+
+private fun BidEntity.toUpdate() = AuctionUpdate.BidPlaced(
+    auctionId = checkNotNull(auction.id),
+    bidId = checkNotNull(id),
+    bidderId = bidderId,
+    amountCents = amountCents,
+    placedAt = placedAt,
+)
