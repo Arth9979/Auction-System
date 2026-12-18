@@ -10,6 +10,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-grpc-client")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
+    // Lets Jackson build Kotlin data classes from JSON (constructor params, null-safety).
+    implementation("tools.jackson.module:jackson-module-kotlin")
+    // Lets Spring MVC accept a Kotlin Flow as a controller return value (used for SSE).
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
