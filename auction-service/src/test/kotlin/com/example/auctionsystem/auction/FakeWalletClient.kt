@@ -12,6 +12,7 @@ class FakeWalletClient : WalletClient {
     data class Hold(val userId: String, val amountCents: Long, val auctionId: Long)
 
     private val held = mutableMapOf<UUID, Hold>()
+    private val captured = mutableMapOf<UUID, Hold>()
     private val balances = mutableMapOf<String, Long>()
 
     // Set to true to simulate a wallet that does not answer.
@@ -21,6 +22,9 @@ class FakeWalletClient : WalletClient {
 
     // Holds still HELD for one auction.
     @Synchronized fun heldFor(auctionId: Long): Map<UUID, Hold> = held.filterValues { it.auctionId == auctionId }
+
+    // Holds captured (paid) for one auction.
+    @Synchronized fun capturedFor(auctionId: Long): Map<UUID, Hold> = captured.filterValues { it.auctionId == auctionId }
 
     @Synchronized
     override fun reserve(holdId: UUID, userId: String, amountCents: Long, auctionId: Long) {
@@ -36,6 +40,13 @@ class FakeWalletClient : WalletClient {
     override fun release(holdId: UUID) {
         if (unavailable) throw WalletUnavailableException("fake wallet is down")
         held.remove(holdId)
+    }
+
+    @Synchronized
+    override fun capture(holdId: UUID) {
+        if (unavailable) throw WalletUnavailableException("fake wallet is down")
+        if (holdId in captured) return  // idempotent, like the real one
+        captured[holdId] = held.remove(holdId) ?: throw IllegalStateException("hold $holdId is not held")
     }
 
     companion object {

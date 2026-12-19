@@ -18,6 +18,7 @@ import com.example.auctionsystem.proto.auction.v1.placeBidResponse
 import com.example.auctionsystem.proto.auction.v1.ListActiveAuctionsRequest
 import com.example.auctionsystem.proto.auction.v1.ListActiveAuctionsResponse
 import com.example.auctionsystem.proto.auction.v1.listActiveAuctionsResponse
+import kotlinx.coroutines.flow.transformWhile
 import io.grpc.Status
 import io.grpc.StatusException
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,7 @@ class AuctionGrpcService(
             }
         }
 
-    // Server streaming: one request, then a stream of events until the client disconnects.
+    // Server streaming: one request, then a stream of events until the auction closes or the client disconnects.
     // Not suspend: it returns a cold Flow, which grpc-kotlin collects and sends message by message.
     override fun watchAuction(request: WatchAuctionRequest): Flow<AuctionEvent> {
         val auctionId = request.auctionId
@@ -90,19 +91,35 @@ class AuctionGrpcService(
                     emit(AuctionUpdate.Snapshot(auction))
                 }
                 .filter { it.auctionId == auctionId }
-                .collect { update ->
+                // Like collect, but the lambda returns whether to go on: false ends the stream (and the
+                // gRPC call, with status OK) right after the closed event has been sent.
+                .transformWhile { update ->
                     when (update) {
                         is AuctionUpdate.Snapshot -> {
                             highestSentCents = update.auction.bids.maxOfOrNull { it.amountCents } ?: -1L
                             emit(auctionEvent { this.auctionId = auctionId; snapshot = update.auction.toProto(includeBids = true) })
+                            // Watching an auction that has already ended: send the result too, and stop.
+                            if (update.auction.status == AuctionStatus.CLOSED) {
+                                emit(auctionEvent { this.auctionId = auctionId; auctionClosed = AuctionUpdate.Closed.of(update.auction).toProto() })
+                                false
+                            } else {
+                                true
+                            }
                         }
                         is AuctionUpdate.BidPlaced -> {
-                            if (update.amountCents <= highestSentCents) return@collect
-                            highestSentCents = update.amountCents
-                            emit(auctionEvent { this.auctionId = auctionId; bidPlaced = update.toProto() })
+                            if (update.amountCents > highestSentCents) {
+                                highestSentCents = update.amountCents
+                                emit(auctionEvent { this.auctionId = auctionId; bidPlaced = update.toProto() })
+                            }
+                            true
+                        }
+                        is AuctionUpdate.Closed -> {
+                            emit(auctionEvent { this.auctionId = auctionId; auctionClosed = update.toProto() })
+                            false
                         }
                     }
                 }
+                .collect { emit(it) }
         }.catch { e ->
             // e.g. AuctionNotFoundException from the snapshot: end the stream with a proper status code.
             throw if (e is AuctionException) e.toStatusException() else e
@@ -121,7 +138,6 @@ class AuctionGrpcService(
         val status = when (this) {
             is AuctionNotFoundException -> Status.NOT_FOUND
             is BidRejectedException -> Status.FAILED_PRECONDITION
-            is ConcurrentBidException -> Status.ABORTED
             is ConcurrentBidException -> Status.ABORTED
             is WalletUnavailableException -> Status.UNAVAILABLE
         }

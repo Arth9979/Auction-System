@@ -25,6 +25,18 @@ sealed interface AuctionUpdate {
     data class Snapshot(val auction: AuctionEntity) : AuctionUpdate {
         override val auctionId: Long get() = checkNotNull(auction.id)
     }
+
+    // The auction ended (published by AuctionCloser after its transaction committed). The last event of a stream.
+    data class Closed(
+        override val auctionId: Long,
+        val winnerId: String?,          // null if nobody bid
+        val finalPriceCents: Long,
+    ) : AuctionUpdate {
+        companion object {
+            fun of(auction: AuctionEntity) =
+                Closed(checkNotNull(auction.id), auction.currentWinnerId, auction.currentPriceCents)
+        }
+    }
 }
 
 // Fans each update out to every connected watcher, like MessageBroadcaster in the chat app.

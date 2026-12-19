@@ -5,6 +5,8 @@ import com.example.auctionsystem.proto.auction.v1.Bid
 import com.example.auctionsystem.proto.auction.v1.auction
 import com.example.auctionsystem.proto.auction.v1.bid
 import com.google.protobuf.Timestamp
+import com.example.auctionsystem.proto.auction.v1.AuctionClosed
+import com.example.auctionsystem.proto.auction.v1.auctionClosed
 import java.time.Instant
 import com.example.auctionsystem.proto.auction.v1.AuctionStatus as ProtoAuctionStatus
 
@@ -49,6 +51,14 @@ fun AuctionUpdate.BidPlaced.toProto(): Bid {
         bidderId = update.bidderId
         amountCents = update.amountCents
         placedAt = update.placedAt.toTimestamp()
+    }
+}
+
+fun AuctionUpdate.Closed.toProto(): AuctionClosed {
+    val update = this
+    return auctionClosed {
+        update.winnerId?.let { winnerId = it }   // optional field: left unset when nobody bid
+        finalPriceCents = update.finalPriceCents
     }
 }
 

@@ -1,8 +1,15 @@
+
 package com.example.auctionsystem.auction
 
+import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import java.time.Instant
+import java.util.UUID
+
+// A closed auction whose winner still has to pay: which hold to capture.
+data class PendingCapture(val auctionId: Long, val holdId: UUID)
 
 // Spring Data writes the implementation of this interface at startup. JpaRepository already gives
 // findById, save, flush, ...; we only add the queries it cannot guess.
@@ -44,6 +51,45 @@ interface AuctionRepository : JpaRepository<AuctionEntity, Long> {
         """,
     )
     fun findActiveWithBids(status: AuctionStatus, now: Instant): List<AuctionEntity>
+
+    // Open auctions whose time is up, LOCKED for this transaction, at most `limit` of them.
+    //
+    // Native SQL, because JPQL has no way to say SKIP LOCKED.
+    //   FOR UPDATE   -> lock the returned rows until this transaction ends. A bid committing at the same
+    //                   moment has to wait, then fails its version check and sees CLOSED on its retry.
+    //   SKIP LOCKED  -> rows another closer (another replica, milestone 8) has already locked are skipped
+    //                   instead of waited for. Each closer grabs a different batch; none blocks.
+    // Must run inside a transaction (the lock lives until commit).
+    @Query(
+        value = """
+            SELECT * FROM auctions
+            WHERE status = 'OPEN' AND ends_at <= :now
+            ORDER BY ends_at
+            LIMIT :limit
+            FOR UPDATE SKIP LOCKED
+        """,
+        nativeQuery = true,
+    )
+    fun lockDueForClosing(now: Instant, limit: Int): List<AuctionEntity>
+
+    // Closed auctions whose winner has not paid yet. No lock: the capture is a network call, and no
+    // transaction may stay open during one. Capturing twice is harmless (the wallet ignores a repeat).
+    // "select new ...": build PendingCapture objects straight from the columns, no entities.
+    @Query(
+        """
+        select new com.example.auctionsystem.auction.PendingCapture(a.id, a.currentHoldId)
+        from AuctionEntity a
+        where a.status = :status and a.settledAt is null and a.currentHoldId is not null
+        order by a.endsAt
+        """,
+    )
+    fun findPendingCaptures(status: AuctionStatus, limit: Limit): List<PendingCapture>
+
+    // One UPDATE statement, no entity loaded. @Modifying: this query changes data (needs a transaction).
+    // "settledAt is null": marking twice changes nothing.
+    @Modifying
+    @Query("update AuctionEntity a set a.settledAt = :now where a.id = :id and a.settledAt is null")
+    fun markSettled(id: Long, now: Instant): Int
 }
 
 interface BidRepository : JpaRepository<BidEntity, Long>

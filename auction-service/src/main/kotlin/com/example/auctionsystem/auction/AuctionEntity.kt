@@ -57,6 +57,9 @@ class AuctionEntity(
 
     var currentHoldId: UUID? = null
 
+    // When the winner's money was captured. Null while open, and while a closed auction's payment is pending.
+    var settledAt: Instant? = null
+
     // Optimistic lock: every UPDATE becomes "... WHERE id = ? AND version = ?" and bumps the number.
     // If another transaction changed the row first, 0 rows match and Hibernate throws.
     @Version
@@ -105,5 +108,12 @@ class AuctionEntity(
         currentWinnerId = bidderId
         currentHoldId = holdId
         return BidEntity(this, bidderId, amountCents, holdId, now)
+    }
+    // Time is up: no more bids. The current leader (if any) has won; their hold is captured afterwards.
+    fun close(now: Instant) {
+        check(status == AuctionStatus.OPEN) { "auction $id is already closed" }
+        status = AuctionStatus.CLOSED
+        // Nobody bid: there is no money to take, so the auction is settled right away.
+        if (currentHoldId == null) settledAt = now
     }
 }

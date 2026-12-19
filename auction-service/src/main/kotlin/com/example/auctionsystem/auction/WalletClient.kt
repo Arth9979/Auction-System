@@ -3,6 +3,7 @@ package com.example.auctionsystem.auction
 import com.example.auctionsystem.proto.wallet.v1.WalletServiceGrpc
 import com.example.auctionsystem.proto.wallet.v1.releaseFundsRequest
 import com.example.auctionsystem.proto.wallet.v1.reserveFundsRequest
+import com.example.auctionsystem.proto.wallet.v1.captureFundsRequest
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import org.springframework.beans.factory.annotation.Value
@@ -20,6 +21,8 @@ interface WalletClient {
 
     // Gives held money back. Safe to repeat. Throws if the wallet cannot be reached.
     fun release(holdId: UUID)
+
+    fun capture(holdId: UUID)
 }
 
 @Component
@@ -61,6 +64,10 @@ class GrpcWalletClient(
             if (e.status.code == Status.Code.NOT_FOUND) return
             throw e
         }
+    }
+
+    override fun capture(holdId: UUID) {
+        withDeadline().captureFunds(captureFundsRequest { this.holdId = holdId.toString() })
     }
 
     // A deadline is a point in time, so it must be set per call: withDeadlineAfter computes
