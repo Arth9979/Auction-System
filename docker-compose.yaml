@@ -1,3 +1,18 @@
+# The whole system:   docker compose up --build        (then http://localhost:8080)
+# Only the database:  docker compose up -d postgres    (for running the services from IntelliJ / bootRun)
+#
+# All services join one private network that Compose creates. On it, each service is reachable by its
+# service NAME (postgres, wallet-service, ...), not by localhost: inside a container, localhost is that
+# container itself.
+
+# Shared settings for the three Kotlin services (a YAML anchor, merged into each one below with <<: *app).
+x-app: &app
+  restart: unless-stopped
+  deploy:
+    resources:
+      limits:
+        memory: 512m          # the JVM sees this limit and sizes its heap from it (MaxRAMPercentage)
+
 services:
   postgres:
     image: postgres:18
@@ -15,6 +30,54 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  wallet-service:
+    <<: *app
+    build:
+      context: .               # the repository root: every service needs the shared Gradle files and :proto
+      args:
+        SERVICE: wallet-service     # which module the Dockerfile builds
+    image: auction-system/wallet-service
+    environment:
+      # Overrides spring.datasource.url from application.properties (Spring maps env vars to properties).
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wallets_db
+    depends_on:
+      postgres:
+        condition: service_healthy   # wait until pg_isready succeeds, not just until the container exists
+
+  auction-service:
+    <<: *app
+    build:
+      context: .               # the repository root: every service needs the shared Gradle files and :proto
+      args:
+        SERVICE: auction-service     # which module the Dockerfile builds
+    image: auction-system/auction-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auctions_db
+      SPRING_GRPC_CLIENT_CHANNEL_WALLET_TARGET: static://wallet-service:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      wallet-service:
+        condition: service_started
+
+  gateway-service:
+    <<: *app
+    build:
+      context: .               # the repository root: every service needs the shared Gradle files and :proto
+      args:
+        SERVICE: gateway-service     # which module the Dockerfile builds
+    image: auction-system/gateway-service
+    environment:
+      SPRING_GRPC_CLIENT_CHANNEL_AUCTION_TARGET: static://auction-service:9091
+      SPRING_GRPC_CLIENT_CHANNEL_WALLET_TARGET: static://wallet-service:9092
+    ports:
+      - "8080:8080"                  # the only service published to your machine
+    depends_on:
+      auction-service:
+        condition: service_started
+      wallet-service:
+        condition: service_started
 
 volumes:
   pgdata:
