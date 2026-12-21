@@ -1,0 +1,13 @@
+gitignore
+# Everything listed here is NOT sent to Docker as build context: faster builds, and no local
+# build output or IDE files leaking into an image.
+.git
+.gradle
+.idea
+.kotlin
+**/build
+**/out
+docs
+*.md
+docker-compose.yaml
+Dockerfile
