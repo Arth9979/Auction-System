@@ -1,0 +1,6 @@
+# Line endings that must not depend on who checks the repository out, or with which settings.
+# Shell scripts run inside Linux containers: always LF (a CRLF "#!/bin/sh\r" line fails there).
+gradlew     text eol=lf
+*.sh        text eol=lf
+# Windows batch files: always CRLF.
+*.bat       text eol=crlf
