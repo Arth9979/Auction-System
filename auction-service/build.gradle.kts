@@ -13,7 +13,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
-    runtimeOnly("org.postgresql:postgresql")
+    // implementation, not runtimeOnly: AuctionUpdates uses the driver's own API (PGConnection) for LISTEN.
+    implementation("org.postgresql:postgresql")
+    // Health checks: Kubernetes asks the gRPC health service, which reports what Actuator finds (e.g. the database).
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")

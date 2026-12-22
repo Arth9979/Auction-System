@@ -1,0 +1,6 @@
+# Everything of this project lives in its own namespace: easy to list (kubectl get all -n auction)
+# and easy to remove completely (kubectl delete namespace auction).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: auction

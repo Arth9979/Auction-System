@@ -14,7 +14,8 @@ dependencies {
     implementation("tools.jackson.module:jackson-module-kotlin")
     // Lets Spring MVC accept a Kotlin Flow as a controller return value (used for SSE).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor")
-
+    // /actuator/health/liveness and /readiness for the Kubernetes probes.
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

@@ -1,0 +1,108 @@
+
+# Postgres: one pod with its own persistent disk.
+
+# The first-start script. Same job as docker/postgres/init-databases.sql, but the passwords come from
+# the Secret (environment variables) instead of being written into the script.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: auction
+data:
+  01-init-databases.sh: |
+    #!/bin/bash
+    set -e
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" <<-EOSQL
+      CREATE ROLE auction_svc WITH LOGIN PASSWORD '$AUCTION_DB_PASSWORD';
+      CREATE ROLE wallet_svc  WITH LOGIN PASSWORD '$WALLET_DB_PASSWORD';
+      CREATE DATABASE auctions_db OWNER auction_svc;
+      CREATE DATABASE wallets_db  OWNER wallet_svc;
+      REVOKE CONNECT ON DATABASE auctions_db FROM PUBLIC;
+      REVOKE CONNECT ON DATABASE wallets_db  FROM PUBLIC;
+      GRANT  CONNECT ON DATABASE auctions_db TO auction_svc;
+      GRANT  CONNECT ON DATABASE wallets_db  TO wallet_svc;
+    EOSQL
+---
+# Headless (clusterIP: None): DNS "postgres" resolves straight to the pod, and the StatefulSet's pod gets a
+# stable name, postgres-0.postgres. There is only one pod, so no load balancing is needed.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: auction
+spec:
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+    - name: postgres
+      port: 5432
+---
+# StatefulSet, not Deployment: the pod keeps its name (postgres-0) and its disk across restarts and
+# rescheduling. A Deployment's pods are interchangeable and get new names, which suits stateless services.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: auction
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: postgres-password }
+            - name: AUCTION_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: auction-db-password }
+            - name: WALLET_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: wallet-db-password }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          readinessProbe:               # accepting connections? (only then is it added to the Service)
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            periodSeconds: 5
+          livenessProbe:                # still alive? (if not, the container is restarted)
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+  # One PersistentVolumeClaim per pod (data-postgres-0). It outlives the pod and even the StatefulSet:
+  # deleting them keeps the data. Only deleting the claim (or the namespace) deletes the data.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

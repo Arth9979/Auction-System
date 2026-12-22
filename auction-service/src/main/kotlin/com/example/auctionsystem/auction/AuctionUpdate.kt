@@ -1,10 +1,10 @@
 package com.example.auctionsystem.auction
 
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import org.springframework.stereotype.Component
+//import kotlinx.coroutines.channels.BufferOverflow
+//import kotlinx.coroutines.flow.MutableSharedFlow
+//import kotlinx.coroutines.flow.SharedFlow
+//import kotlinx.coroutines.flow.asSharedFlow
+//import org.springframework.stereotype.Component
 import java.time.Instant
 
 // Something that changed on an auction, as seen by watchers.
@@ -38,24 +38,24 @@ sealed interface AuctionUpdate {
         }
     }
 }
-
-// Fans each update out to every connected watcher, like MessageBroadcaster in the chat app.
-// In memory: a watcher only sees bids placed through THIS process (milestone 8 fixes that for 2 replicas).
-@Component
-class AuctionUpdates {
-
-    // extraBufferCapacity: room for updates that watchers have not collected yet.
-    // DROP_OLDEST: when a watcher is so slow that the buffer is full, drop its oldest update
-    // instead of making the bidder wait. A bid must never be slowed down by someone's slow connection.
-    private val updates = MutableSharedFlow<AuctionUpdate>(
-        extraBufferCapacity = 1024,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
-
-    val flow: SharedFlow<AuctionUpdate> = updates.asSharedFlow()
-
-    // Not suspend: BidService is blocking code. With DROP_OLDEST, tryEmit never fails and never waits.
-    fun publish(update: AuctionUpdate) {
-        updates.tryEmit(update)
-    }
-}
+//
+//// Fans each update out to every connected watcher, like MessageBroadcaster in the chat app.
+//// In memory: a watcher only sees bids placed through THIS process (milestone 8 fixes that for 2 replicas).
+//@Component
+//class AuctionUpdates {
+//
+//    // extraBufferCapacity: room for updates that watchers have not collected yet.
+//    // DROP_OLDEST: when a watcher is so slow that the buffer is full, drop its oldest update
+//    // instead of making the bidder wait. A bid must never be slowed down by someone's slow connection.
+//    private val updates = MutableSharedFlow<AuctionUpdate>(
+//        extraBufferCapacity = 1024,
+//        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+//    )
+//
+//    val flow: SharedFlow<AuctionUpdate> = updates.asSharedFlow()
+//
+//    // Not suspend: BidService is blocking code. With DROP_OLDEST, tryEmit never fails and never waits.
+//    fun publish(update: AuctionUpdate) {
+//        updates.tryEmit(update)
+//    }
+//}

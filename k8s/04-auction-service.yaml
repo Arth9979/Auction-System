@@ -1,0 +1,71 @@
+# auction-service: TWO pods. Both serve gRPC calls, both run the closing job (SKIP LOCKED keeps them
+# apart), and both hear every live update (Postgres LISTEN/NOTIFY, see AuctionUpdates).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: auction-service
+  namespace: auction
+data:
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auctions_db
+  SPRING_GRPC_CLIENT_CHANNEL_WALLET_TARGET: static://wallet-service:9092
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auction-service
+  namespace: auction
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: auction-service
+  template:
+    metadata:
+      labels:
+        app: auction-service
+    spec:
+      containers:
+        - name: auction-service
+          image: auction-system/auction-service:latest
+          imagePullPolicy: Never
+          ports:
+            - name: grpc
+              containerPort: 9091
+          envFrom:
+            - configMapRef:
+                name: auction-service
+          env:
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: db-credentials, key: auction-db-password }
+          startupProbe:
+            grpc: { port: 9091, service: liveness }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            grpc: { port: 9091, service: readiness }
+            periodSeconds: 5
+          livenessProbe:
+            grpc: { port: 9091, service: liveness }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 512Mi }
+---
+# HEADLESS Service (clusterIP: None): no virtual IP. DNS "auction-service" returns the IP of every
+# ready pod, so the gateway's gRPC client can open a connection to EACH pod and spread calls over them
+# (round_robin). With a normal Service, gRPC would open one long-lived connection to the virtual IP,
+# Kubernetes would pin it to one pod, and that pod would get every call.
+apiVersion: v1
+kind: Service
+metadata:
+  name: auction-service
+  namespace: auction
+spec:
+  clusterIP: None
+  selector:
+    app: auction-service
+  ports:
+    - name: grpc
+      port: 9091

@@ -9,6 +9,8 @@ import com.example.auctionsystem.proto.auction.v1.AuctionClosed
 import com.example.auctionsystem.proto.auction.v1.auctionClosed
 import java.time.Instant
 import com.example.auctionsystem.proto.auction.v1.AuctionStatus as ProtoAuctionStatus
+import com.example.auctionsystem.proto.auction.v1.AuctionEvent
+import com.example.auctionsystem.proto.auction.v1.auctionEvent
 
 // Converts database entities into protobuf messages. Only the gRPC layer calls these.
 
@@ -52,6 +54,35 @@ fun AuctionUpdate.BidPlaced.toProto(): Bid {
         amountCents = update.amountCents
         placedAt = update.placedAt.toTimestamp()
     }
+}
+// An update as it travels between replicas (AuctionUpdates): the same message type watchers receive.
+fun AuctionUpdate.toEvent(): AuctionEvent {
+    val update = this
+    return auctionEvent {
+        auctionId = update.auctionId
+        when (update) {
+            is AuctionUpdate.BidPlaced -> bidPlaced = update.toProto()
+            is AuctionUpdate.Closed -> auctionClosed = update.toProto()
+            is AuctionUpdate.Snapshot -> error("snapshots are never sent between replicas")
+        }
+    }
+}
+
+// The way back. Null for an event type this version does not know (e.g. sent by a newer replica).
+fun AuctionEvent.toUpdate(): AuctionUpdate? = when (eventCase) {
+    AuctionEvent.EventCase.BID_PLACED -> AuctionUpdate.BidPlaced(
+        auctionId = auctionId,
+        bidId = bidPlaced.id,
+        bidderId = bidPlaced.bidderId,
+        amountCents = bidPlaced.amountCents,
+        placedAt = bidPlaced.placedAt.toInstant(),
+    )
+    AuctionEvent.EventCase.AUCTION_CLOSED -> AuctionUpdate.Closed(
+        auctionId = auctionId,
+        winnerId = if (auctionClosed.hasWinnerId()) auctionClosed.winnerId else null,
+        finalPriceCents = auctionClosed.finalPriceCents,
+    )
+    else -> null
 }
 
 fun AuctionUpdate.Closed.toProto(): AuctionClosed {
